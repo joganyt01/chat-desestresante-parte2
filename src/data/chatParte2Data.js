@@ -117,3 +117,8 @@ export function normalizeText(str = '') {
     .replace(/\s+/g, ' ')
     .trim();
 }
+
+export function assetUrl(path = '') {
+  const cleanPath = path.replace(/^\/+/, '');
+  return `${import.meta.env.BASE_URL}${cleanPath}`;
+}

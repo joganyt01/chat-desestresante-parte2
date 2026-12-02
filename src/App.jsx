@@ -6,6 +6,7 @@ import StickerDrawer from './components/StickerDrawer';
 import {
   FALLBACK_RESPONSES,
   SCRIPTED_RULES,
+  assetUrl,
   normalizeText,
 } from './data/chatParte2Data';
 import './App.css';
