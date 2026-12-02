@@ -1,122 +1,207 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import React, { useEffect, useRef, useState } from 'react';
+import ChatHeader from './components/ChatHeader';
+import MessageBubble from './components/MessageBubble';
+import TypingIndicator from './components/TypingIndicator';
+import StickerDrawer from './components/StickerDrawer';
+import {
+  FALLBACK_RESPONSES,
+  SCRIPTED_RULES,
+  normalizeText,
+} from './data/chatParte2Data';
+import './App.css';
 
-function App() {
-  const [count, setCount] = useState(0)
-
-  return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+function createInitialMessages() {
+  return [
+    {
+      id: 'welcome-1',
+      sender: 'bot',
+      text: '¿Qué hubo pues? Tire el sticker o el bug antes de que se me dañe más el día.',
+      sticker: null,
+      audio: null,
+      image: null,
+    },
+  ];
 }
 
-export default App
+export default function App() {
+  const [messages, setMessages] = useState(createInitialMessages);
+  const [inputText, setInputText] = useState('');
+  const [isTyping, setIsTyping] = useState(false);
+
+  const audioRef = useRef(null);
+  const timerRef = useRef(null);
+  const endOfChatRef = useRef(null);
+
+  const playAudio = (src) => {
+    if (!src) return;
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+    }
+    const nextAudio = new Audio(src);
+    audioRef.current = nextAudio;
+    nextAudio.play().catch(() => {
+      // Evita errores si el navegador bloquea autoplay antes de interacción
+    });
+  };
+
+  const playSequence = (sources = []) => {
+    const valid = sources.filter(Boolean);
+    if (valid.length === 0) return;
+
+    playAudio(valid[0]);
+    if (valid.length > 1 && audioRef.current) {
+      audioRef.current.onended = () => {
+        playAudio(valid[1]);
+      };
+    }
+  };
+
+  useEffect(() => {
+    endOfChatRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, isTyping]);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+      if (audioRef.current) audioRef.current.pause();
+    };
+  }, []);
+
+  const scheduleBotReply = (rule) => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    setIsTyping(true);
+
+    const delay = rule.delayms ?? 1400;
+    timerRef.current = setTimeout(() => {
+      setIsTyping(false);
+
+      const botMsg = {
+        id: `${Date.now()}-bot-${Math.random().toString(36).slice(2, 7)}`,
+        sender: 'bot',
+        text: rule.botText || '',
+        sticker: rule.botSticker || null,
+        audio: rule.botAudio || null,
+        image: rule.botImage || null,
+      };
+
+      setMessages((prev) => [...prev, botMsg]);
+      playSequence(['/audios/burbuja.mp3', rule.botAudio]);
+    }, delay);
+  };
+
+  const handleSelectSticker = (stickerObj) => {
+    const userMsg = {
+      id: `${Date.now()}-u-${Math.random().toString(36).slice(2, 7)}`,
+      sender: 'user',
+      text: '',
+      sticker: stickerObj.image,
+      stickerLabel: stickerObj.label,
+      audio: stickerObj.audio,
+      image: null,
+    };
+
+    setMessages((prev) => [...prev, userMsg]);
+    playSequence(['/audios/tip.mp3', stickerObj.audio]);
+
+    const matchedRule =
+      SCRIPTED_RULES.find(
+        (r) => r.triggerType === 'sticker' && r.triggerValue === stickerObj.id
+      ) || {
+        delayms: 1400,
+        ...FALLBACK_RESPONSES[
+          Math.floor(Math.random() * FALLBACK_RESPONSES.length)
+        ],
+      };
+
+    scheduleBotReply(matchedRule);
+  };
+
+  const handleSendText = (e) => {
+    e.preventDefault();
+    const raw = inputText.trim();
+    if (!raw) return;
+
+    const userMsg = {
+      id: `${Date.now()}-t-${Math.random().toString(36).slice(2, 7)}`,
+      sender: 'user',
+      text: raw,
+      sticker: null,
+      audio: null,
+      image: null,
+    };
+
+    setMessages((prev) => [...prev, userMsg]);
+    setInputText('');
+    playAudio('/audios/tip.mp3');
+
+    const normalized = normalizeText(raw);
+    const matchedRule =
+      SCRIPTED_RULES.find(
+        (r) =>
+          r.triggerType === 'text' &&
+          normalizeText(r.triggerValue) === normalized
+      ) || {
+        delayms: 1400,
+        ...FALLBACK_RESPONSES[
+          Math.floor(Math.random() * FALLBACK_RESPONSES.length)
+        ],
+      };
+
+    scheduleBotReply(matchedRule);
+  };
+
+  const handleResetChat = () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+    }
+    setIsTyping(false);
+    setMessages(createInitialMessages());
+  };
+
+  return (
+    <div className="sky-viewport">
+      <div className="clouds-layer" aria-hidden="true">
+        <span className="cloud cloud-1" />
+        <span className="cloud cloud-2" />
+        <span className="cloud cloud-3" />
+      </div>
+
+      <main className="chat-shell">
+        <ChatHeader onResetChat={handleResetChat} />
+
+        <div className="messages-area">
+          {messages.map((msg) => (
+            <MessageBubble
+              key={msg.id}
+              message={msg}
+              onPlayAudio={playAudio}
+            />
+          ))}
+          {isTyping && <TypingIndicator />}
+          <div ref={endOfChatRef} />
+        </div>
+
+        <StickerDrawer
+          onSelectSticker={handleSelectSticker}
+          disabled={isTyping}
+        />
+
+        <form className="chat-input-bar" onSubmit={handleSendText}>
+          <input
+            type="text"
+            className="chat-input"
+            placeholder="Escriba algo, parcero..."
+            value={inputText}
+            onChange={(e) => setInputText(e.target.value)}
+          />
+          <button type="submit" className="send-btn">
+            Enviar
+          </button>
+        </form>
+      </main>
+    </div>
+  );
+}
